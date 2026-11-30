@@ -1,0 +1,12 @@
+{
+  "name": "lemi-companion",
+  "owner": { "name": "ZioFester90", "url": "https://github.com/ZioFester90" },
+  "description": "Lemì, a little companion for Claude Code that shows at a glance what Claude is doing.",
+  "plugins": [
+    {
+      "name": "lemi",
+      "source": "./",
+      "description": "Lemì sits above your prompt and shows at a glance what Claude is doing: thinking, working, waiting for you, done."
+    }
+  ]
+}
