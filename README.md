@@ -25,7 +25,7 @@ without hovering.
 
 <p align="center"><img src="assets/battery-levels.svg" width="640" alt="The battery at 100, 85, 65, 50, 35, 15 and 5 percent"></p>
 
-- It shows the window closest to running out: the weekly one (`week`), or the
+- It shows the window closest to running out: the weekly one (`Week`), or the
   five-hour one (`5h`) when that's nearer.
 - One column of pixels per tenth left. The color goes step by step from green, through
   Lemì's amber at half, to red.

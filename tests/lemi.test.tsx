@@ -138,7 +138,7 @@ test('the battery shows what is left of the limit closest to running out', async
   const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
   const texts = (await ui.findAll({ type: 'Text' })).map(t => t.text)
   expect(texts).toContain('12%')
-  expect(texts).toContain('week')
+  expect(texts).toContain('Week')
   // the reset time beside its pixel mark, no word 'resets' on the desktop
   expect(texts.some(t => /^(Sun|Mon|Tue|Wed|Thu|Fri|Sat) \d\d:\d\d$/.test(t))).toBe(true)
   expect(texts.some(t => t.includes('resets'))).toBe(false)
@@ -180,7 +180,7 @@ test('the color goes from green when full, through amber at half, to red', async
   const full = await colorAt(0)
   expect(full.source).toContain('#4ADE80')
   expect(full.words).toContain('100%')
-  expect(full.words).toContain('week')
+  expect(full.words).toContain('Week')
   // plenty left: no reset time, no mark
   expect(full.words.some(t => /\d\d:\d\d$/.test(t))).toBe(false)
   expect((await colorAt(50)).source).toContain('#FFC515')

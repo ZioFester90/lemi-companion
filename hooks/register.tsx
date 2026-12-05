@@ -201,7 +201,7 @@ export const register: Register = on => {
               height={22}
             />
             <Text bold>{Math.round(fuel.left)}%</Text>
-            <Text dimColor>{windowName(fuel.kind)}</Text>
+            <Text dimColor>{windowLabel(fuel.kind)}</Text>
             {resets && (
               <Box flexDirection="row" alignItems="center">
                 <Svg source={resetDrawing()} alt="resets" width={20} height={15} />
@@ -265,6 +265,11 @@ function brief(tool: string, input: Record<string, unknown>): string {
 // The limit's window in a word: the weekly one, the five-hour one, or another.
 function windowName(kind: string): string {
   return kind === 'seven_day' ? 'week' : kind === 'five_hour' ? '5h' : 'limit'
+}
+
+// The same as a label beside the battery, capitalized like the band's other words.
+function windowLabel(kind: string): string {
+  return kind === 'seven_day' ? 'Week' : kind === 'five_hour' ? '5h' : 'Limit'
 }
 
 // When the limit starts over ("Sun 12:00"), shown beside the battery once little is
