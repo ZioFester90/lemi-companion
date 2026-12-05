@@ -18,7 +18,7 @@
 import { atom, read, update } from 'claude-code'
 import type { Register, StateDollar } from 'claude-code'
 
-import type { LemiFace, LemiMood, LemiShell, LemiStep } from '../types'
+import type { LemiBattery, LemiFace, LemiMood, LemiShell, LemiStep } from '../types'
 
 const PANE = 'lemi'
 const mood = atom({ plugin: 'lemi', key: 'mood' } as const, { face: 'idle', detail: '', seq: 0 } as LemiMood, {
@@ -27,6 +27,8 @@ const mood = atom({ plugin: 'lemi', key: 'mood' } as const, { face: 'idle', deta
 const shell = atom({ plugin: 'lemi', key: 'shell' } as const, 'stellar' as LemiShell)
 // the tools Claude ran lately, newest last, for the panel
 const steps = atom({ plugin: 'lemi', key: 'steps' } as const, [] as LemiStep[], { shape: 'steps-1' })
+// the plan's usage limit closest to running out, for the battery; null until a reading
+const battery = atom({ plugin: 'lemi', key: 'battery' } as const, null as LemiBattery | null)
 // when the turn running began (for the panel), 0 when none runs
 let turnBegan = 0
 
@@ -58,6 +60,18 @@ async function show($: Clocked, face: LemiFace, detail = '', back = 0) {
   }
 }
 
+type Limit = { kind: string; percentUsed: number; resetsAt?: string }
+
+// The battery from the plan's usage limits: the window closest to running out, as what
+// is left of it. Never throws; with no reading it leaves the battery as it is.
+async function refuel($: StateDollar, limits: readonly Limit[]) {
+  if (limits.length === 0) return
+  const worst = limits.reduce((a, b) => (b.percentUsed > a.percentUsed ? b : a))
+  const next: LemiBattery = { kind: worst.kind, left: Math.max(0, Math.min(100, 100 - worst.percentUsed)) }
+  if (worst.resetsAt) next.resetsAt = worst.resetsAt
+  await update($, battery, () => next).catch(() => undefined)
+}
+
 export const register: Register = on => {
   on('session.start', async ($, e, next) => {
     await $.command.register({
@@ -66,6 +80,15 @@ export const register: Register = on => {
     })
     // Lemì lives in the band now: the panel an earlier version opened by itself goes
     await $.ui.close({ id: PANE }).catch(() => undefined)
+    // the limits as the session knows them (none before its first answer, on a new one)
+    const usage = await $.session.usage().catch(() => null)
+    if (usage) await refuel($, usage.rateLimits)
+    return next(e)
+  })
+
+  // After each turn, and when a limit moves a whole point: the battery follows.
+  on('session.measure', async ($, e, next) => {
+    if (e.changed.includes('rateLimits')) await refuel($, e.rateLimits)
     return next(e)
   })
 
@@ -148,19 +171,36 @@ export const register: Register = on => {
 
   // Lemì's row in the band above the prompt: a small Lemì and a few words beside it.
   // A survey there goes first.
+  // At its right end, the battery: how much of the plan's usage limit is left.
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
     if (e.props.hasSurvey) return next(e)
     const now = await read($, mood)
     const words = say(now)
+    const fuel = await read($, battery)
     if (e.surface === 'terminal') {
       const { Text } = $.ui.resolve(e)
-      return <Text dimColor={now.face !== 'asking'} bold={now.face === 'asking'}>Lemì · {words}</Text>
+      const tank = fuel ? ' · ' + Math.round(fuel.left) + '% left (' + windowName(fuel.kind) + ')' : ''
+      return <Text dimColor={now.face !== 'asking'} bold={now.face === 'asking'}>Lemì · {words}{tank}</Text>
     }
     const { Box, Text, Svg } = $.ui.resolve(e)
     return (
-      <Box flexDirection="row" alignItems="center" gap={1}>
-        <Svg source={drawing(now.face, await read($, shell))} alt={'Lemì: ' + words} width={46} height={50} />
-        <Text dimColor={now.face !== 'asking'} bold={now.face === 'asking'}>{words}</Text>
+      <Box flexDirection="row" alignItems="center" justifyContent="space-between" width="100%">
+        <Box flexDirection="row" alignItems="center" gap={1}>
+          <Svg source={drawing(now.face, await read($, shell))} alt={'Lemì: ' + words} width={46} height={50} />
+          <Text dimColor={now.face !== 'asking'} bold={now.face === 'asking'}>{words}</Text>
+        </Box>
+        {fuel && (
+          <Box flexDirection="row" alignItems="center" gap={1}>
+            <Svg
+              source={batteryDrawing(fuel.left)}
+              alt={Math.round(fuel.left) + '% of the ' + windowName(fuel.kind) + ' usage limit left'}
+              width={44}
+              height={22}
+            />
+            <Text bold>{Math.round(fuel.left)}%</Text>
+            <Text dimColor>{batteryNote(fuel)}</Text>
+          </Box>
+        )}
       </Box>
     )
   })
@@ -211,6 +251,21 @@ function brief(tool: string, input: Record<string, unknown>): string {
   const what = text(input['command']) || (file ? file.split(/[\\/]/).pop() ?? '' : '') || text(input['pattern']) || text(input['description'])
   const short = what.replace(/\s+/g, ' ').trim()
   return short ? tool + ': ' + (short.length > 48 ? short.slice(0, 47) + '…' : short) : tool
+}
+
+// The limit's window in a word: the weekly one, the five-hour one, or another.
+function windowName(kind: string): string {
+  return kind === 'seven_day' ? 'week' : kind === 'five_hour' ? '5h' : 'limit'
+}
+
+// The words beside the battery: the window, and when it starts over once little is left.
+function batteryNote(fuel: LemiBattery): string {
+  const name = windowName(fuel.kind)
+  if (fuel.left >= 20 || !fuel.resetsAt) return name
+  const at = new Date(fuel.resetsAt)
+  if (isNaN(at.getTime())) return name
+  const day = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][at.getDay()]
+  return name + ' · resets ' + day + ' ' + clockTime(at.getTime())
 }
 
 function clockTime(ms: number): string {
@@ -303,6 +358,34 @@ function screen(face: LemiFace): string {
     default:
       return eyes('blink')
   }
+}
+
+// The battery's color for each tenth left, from red (the last tenth) through Lemì's own
+// amber at half to green when (nearly) full. Index 0 is for an empty battery.
+const FUEL = ['#D92B2B', '#FF3B3B', '#FF5F2E', '#FF8124', '#FFA31A', '#FFC515', '#DCD83A', '#B9DE45', '#95E055', '#6EE06A', '#4ADE80']
+
+// The battery: a grey rim like Lemì's own around a dark face, and ten columns of four
+// pixels like its eyes', one column lit for each tenth left, all in that tenth's color.
+// Still: no blinking, however little is left.
+function batteryDrawing(left: number): string {
+  const lit = Math.max(0, Math.min(10, Math.ceil(left / 10)))
+  const color = FUEL[lit] ?? '#D92B2B'
+  let pixels = ''
+  for (let column = 0; column < 10; column++) {
+    for (let row = 0; row < 4; row++) {
+      const fill = column < lit ? color : '#26292D'
+      pixels += `<rect x="${n(13 + column * 8.9)}" y="${n(14 + row * 8.2)}" width="7.2" height="7.2" rx="1.3" fill="${fill}"/>`
+    }
+  }
+  return (
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 60">' +
+    '<defs><linearGradient id="brim" x2=".8" y2="1"><stop stop-color="#86878A"/><stop offset=".5" stop-color="#5D5F63"/><stop offset="1" stop-color="#4E5054"/></linearGradient></defs>' +
+    '<rect x="2" y="4" width="104" height="52" rx="12" fill="url(#brim)"/>' +
+    '<rect x="7" y="9" width="94" height="42" rx="8" fill="#111315"/>' +
+    `<rect x="107" y="20" width="9" height="20" rx="3" fill="${lit === 0 ? '#D92B2B' : '#5D5F63'}"/>` +
+    pixels +
+    '</svg>'
+  )
 }
 
 function drawing(face: LemiFace, kind: LemiShell): string {

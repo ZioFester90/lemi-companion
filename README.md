@@ -17,6 +17,26 @@ when Claude needs you.
 | <img src="assets/faces/error.svg" width="56"> | An "x", for a moment | **Something failed** |
 | <img src="assets/faces/compacting.svg" width="56"> | Eyes half closed, breathing | **Tidying up the context** |
 
+### The battery
+
+At the right end of Lemì's row, a battery shows **how much of your plan's usage limit
+is left**. It's the same figure as the ring next to the model's name, always in view
+without hovering.
+
+<p align="center"><img src="assets/battery-levels.svg" width="640" alt="The battery at 100, 85, 65, 50, 35, 15 and 5 percent"></p>
+
+- It shows the window closest to running out: the weekly one (`week`), or the
+  five-hour one (`5h`) when that's nearer.
+- One column of pixels per tenth left. The color goes step by step from green, through
+  Lemì's amber at half, to red.
+- Under 20% the time it starts over shows beside it, e.g. `resets Sun 12:00`. Nothing
+  blinks.
+- It updates after each of Claude's answers. On a new session it shows up after the
+  first answer, once Claude Code has a reading. It shows only on a Claude subscription,
+  which has these limits.
+
+### Commands
+
 - **`/lemi`** opens a panel with a bigger Lemì, how long the current turn has run, and
   the tools Claude ran lately, newest first.
 - **`/lemi shell`** switches between the starry shell and the classic yellow one.

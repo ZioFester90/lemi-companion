@@ -122,3 +122,69 @@ test("the panel lists Claude's latest tools, newest first", async ($, on) => {
     await ui.unmount()
   }
 })
+
+// The plan's usage limits as the engine measures them after a turn.
+const MEASURE = (limits: { kind: string; percentUsed: number; resetsAt?: string }[]) =>
+  ({ context: { window: 1000000 }, rateLimits: limits, changed: ['rateLimits' as const] })
+
+test('the battery shows what is left of the limit closest to running out', async ($, on) => {
+  on('session.measure', () => ({ changed: ['rateLimits'] }))
+  await $.session.measure(
+    MEASURE([
+      { kind: 'five_hour', percentUsed: 30 },
+      { kind: 'seven_day', percentUsed: 88, resetsAt: '2026-12-06T11:00:00Z' },
+    ]),
+  )
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  const texts = (await ui.findAll({ type: 'Text' })).map(t => t.text)
+  expect(texts).toContain('12%')
+  expect(texts.some(t => t.startsWith('week · resets '))).toBe(true)
+  const tank = (await ui.findAll({ type: 'Svg' })).find(s => String(s.props.alt).includes('usage limit'))
+  expect(tank?.props.alt).toBe('12% of the week usage limit left')
+  // two tenths left: two columns lit, in the second tenth's red-orange, and nothing moves
+  expect(tank?.props.source).toContain('#FF5F2E')
+  expect(tank?.props.source).not.toContain('animation')
+  await ui.unmount()
+})
+
+test('the five-hour window shows when it is the closer one', async ($, on) => {
+  on('session.measure', () => ({ changed: ['rateLimits'] }))
+  await $.session.measure(
+    MEASURE([
+      { kind: 'five_hour', percentUsed: 95.4, resetsAt: '2026-12-05T18:00:00Z' },
+      { kind: 'seven_day', percentUsed: 88 },
+    ]),
+  )
+  for (const surface of ['desktop', 'terminal'] as const) {
+    const ui = await $.ui.mount({ ...BAND, surface })
+    const texts = (await ui.findAll({ type: 'Text' })).map(t => t.text).join(' | ')
+    expect(texts).toContain(surface === 'desktop' ? '5%' : '5% left (5h)')
+    await ui.unmount()
+  }
+})
+
+test('the color goes from green when full, through amber at half, to red', async ($, on) => {
+  on('session.measure', () => ({ changed: ['rateLimits'] }))
+  const colorAt = async (used: number) => {
+    await $.session.measure(MEASURE([{ kind: 'seven_day', percentUsed: used }]))
+    const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+    const tank = (await ui.findAll({ type: 'Svg' })).find(s => String(s.props.alt).includes('usage limit'))
+    const words = (await ui.findAll({ type: 'Text' })).map(t => t.text)
+    await ui.unmount()
+    return { source: tank?.props.source ?? '', words }
+  }
+  const full = await colorAt(0)
+  expect(full.source).toContain('#4ADE80')
+  expect(full.words).toContain('100%')
+  expect(full.words).toContain('week')
+  expect((await colorAt(50)).source).toContain('#FFC515')
+  expect((await colorAt(96)).source).toContain('#FF3B3B')
+})
+
+test('with no reading yet there is no battery', async ($, on) => {
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  const texts = (await ui.findAll({ type: 'Text' })).map(t => t.text)
+  expect(texts.some(t => t.endsWith('%'))).toBe(false)
+  expect((await ui.findAll({ type: 'Svg' })).length).toBe(1)
+  await ui.unmount()
+})
