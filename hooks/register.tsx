@@ -179,12 +179,15 @@ export const register: Register = on => {
     const fuel = await read($, battery)
     if (e.surface === 'terminal') {
       const { Text } = $.ui.resolve(e)
-      const tank = fuel ? ' · ' + Math.round(fuel.left) + '% left (' + windowName(fuel.kind) + ')' : ''
+      const tank = fuel ? ' · ' + Math.round(fuel.left) + '% left (' + batteryNote(fuel) + ')' : ''
       return <Text dimColor={now.face !== 'asking'} bold={now.face === 'asking'}>Lemì · {words}{tank}</Text>
     }
     const { Box, Text, Svg } = $.ui.resolve(e)
+    const resets = fuel ? resetTime(fuel) : null
+    // one cell in on the right, so the row's end lines up with the prompt's microphone as
+    // Lemì lines up with its +
     return (
-      <Box flexDirection="row" alignItems="center" justifyContent="space-between" width="100%">
+      <Box flexDirection="row" alignItems="center" justifyContent="space-between" width="100%" paddingRight={1}>
         <Box flexDirection="row" alignItems="center" gap={1}>
           <Svg source={drawing(now.face, await read($, shell))} alt={'Lemì: ' + words} width={46} height={50} />
           <Text dimColor={now.face !== 'asking'} bold={now.face === 'asking'}>{words}</Text>
@@ -198,7 +201,13 @@ export const register: Register = on => {
               height={22}
             />
             <Text bold>{Math.round(fuel.left)}%</Text>
-            <Text dimColor>{batteryNote(fuel)}</Text>
+            <Text dimColor>{windowName(fuel.kind)}</Text>
+            {resets && (
+              <Box flexDirection="row" alignItems="center">
+                <Svg source={resetDrawing()} alt="resets" width={20} height={15} />
+                <Text dimColor>{resets}</Text>
+              </Box>
+            )}
           </Box>
         )}
       </Box>
@@ -258,14 +267,20 @@ function windowName(kind: string): string {
   return kind === 'seven_day' ? 'week' : kind === 'five_hour' ? '5h' : 'limit'
 }
 
-// The words beside the battery: the window, and when it starts over once little is left.
-function batteryNote(fuel: LemiBattery): string {
-  const name = windowName(fuel.kind)
-  if (fuel.left >= 20 || !fuel.resetsAt) return name
+// When the limit starts over ("Sun 12:00"), shown beside the battery once little is
+// left; null while there's plenty, or with no time to show.
+function resetTime(fuel: LemiBattery): string | null {
+  if (fuel.left >= 20 || !fuel.resetsAt) return null
   const at = new Date(fuel.resetsAt)
-  if (isNaN(at.getTime())) return name
+  if (isNaN(at.getTime())) return null
   const day = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][at.getDay()]
-  return name + ' · resets ' + day + ' ' + clockTime(at.getTime())
+  return day + ' ' + clockTime(at.getTime())
+}
+
+// The words beside the battery, for the terminal: the window, and when it starts over.
+function batteryNote(fuel: LemiBattery): string {
+  const resets = resetTime(fuel)
+  return windowName(fuel.kind) + (resets ? ', resets ' + resets : '')
 }
 
 function clockTime(ms: number): string {
@@ -386,6 +401,22 @@ function batteryDrawing(left: number): string {
     pixels +
     '</svg>'
   )
+}
+
+// The "starts over" mark beside the reset time: a clockwise arrow round a circle, in the
+// battery's rounded pixels, the grey of the words beside it: ZioFester90's own layout, a
+// circle open at the top right where a full triangle makes the arrow's head. A little
+// room on its right keeps it off the time.
+const RESET = ['..XXX.X', '.X...XX', 'X...XXX', 'X......', 'X.....X', '.X...X.', '..XXX..']
+
+function resetDrawing(): string {
+  let pixels = ''
+  RESET.forEach((row, y) =>
+    [...row].forEach((c, x) => {
+      if (c === 'X') pixels += `<rect x="${n(x * 8.2)}" y="${n(y * 8.2)}" width="7.2" height="7.2" rx="1.3" fill="#B4B8C2"/>`
+    }),
+  )
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="-1 -1 78 58.4">${pixels}</svg>`
 }
 
 function drawing(face: LemiFace, kind: LemiShell): string {

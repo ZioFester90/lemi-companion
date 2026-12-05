@@ -1,6 +1,6 @@
 {
   "name": "lemi",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "Lemì, a little companion that sits above your prompt in Claude Code and shows at a glance what Claude is doing (thinking, working, waiting for you, done) and, with a pixel battery, how much of your plan's usage limit is left.",
   "author": { "name": "ZioFester90", "url": "https://github.com/ZioFester90" },
   "homepage": "https://github.com/ZioFester90/lemi-companion",

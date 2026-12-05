@@ -138,7 +138,11 @@ test('the battery shows what is left of the limit closest to running out', async
   const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
   const texts = (await ui.findAll({ type: 'Text' })).map(t => t.text)
   expect(texts).toContain('12%')
-  expect(texts.some(t => t.startsWith('week · resets '))).toBe(true)
+  expect(texts).toContain('week')
+  // the reset time beside its pixel mark, no word 'resets' on the desktop
+  expect(texts.some(t => /^(Sun|Mon|Tue|Wed|Thu|Fri|Sat) \d\d:\d\d$/.test(t))).toBe(true)
+  expect(texts.some(t => t.includes('resets'))).toBe(false)
+  expect((await ui.findAll({ type: 'Svg' })).some(s => s.props.alt === 'resets')).toBe(true)
   const tank = (await ui.findAll({ type: 'Svg' })).find(s => String(s.props.alt).includes('usage limit'))
   expect(tank?.props.alt).toBe('12% of the week usage limit left')
   // two tenths left: two columns lit, in the second tenth's red-orange, and nothing moves
@@ -158,7 +162,7 @@ test('the five-hour window shows when it is the closer one', async ($, on) => {
   for (const surface of ['desktop', 'terminal'] as const) {
     const ui = await $.ui.mount({ ...BAND, surface })
     const texts = (await ui.findAll({ type: 'Text' })).map(t => t.text).join(' | ')
-    expect(texts).toContain(surface === 'desktop' ? '5%' : '5% left (5h)')
+    expect(texts).toContain(surface === 'desktop' ? '5%' : '5% left (5h, resets ')
     await ui.unmount()
   }
 })
@@ -177,6 +181,8 @@ test('the color goes from green when full, through amber at half, to red', async
   expect(full.source).toContain('#4ADE80')
   expect(full.words).toContain('100%')
   expect(full.words).toContain('week')
+  // plenty left: no reset time, no mark
+  expect(full.words.some(t => /\d\d:\d\d$/.test(t))).toBe(false)
   expect((await colorAt(50)).source).toContain('#FFC515')
   expect((await colorAt(96)).source).toContain('#FF3B3B')
 })

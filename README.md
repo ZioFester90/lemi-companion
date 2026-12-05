@@ -29,8 +29,8 @@ without hovering.
   five-hour one (`5h`) when that's nearer.
 - One column of pixels per tenth left. The color goes step by step from green, through
   Lemì's amber at half, to red.
-- Under 20% the time it starts over shows beside it, e.g. `resets Sun 12:00`. Nothing
-  blinks.
+- Under 20%, the time it starts over shows beside it, after a little pixel reset mark
+  (↻ Sun 12:00). Nothing blinks.
 - It updates after each of Claude's answers. On a new session it shows up after the
   first answer, once Claude Code has a reading. It shows only on a Claude subscription,
   which has these limits.
