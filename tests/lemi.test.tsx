@@ -1,3 +1,4 @@
+import type { On } from 'claude-code'
 import { expect, mock, test } from 'claude-code/testing'
 
 // Lemì's row in the band above the prompt.
@@ -193,4 +194,192 @@ test('with no reading yet there is no battery', async ($, on) => {
   expect(texts.some(t => t.endsWith('%'))).toBe(false)
   expect((await ui.findAll({ type: 'Svg' })).length).toBe(1)
   await ui.unmount()
+})
+
+// ---- 0.4.0: the settings, the sounds and Lemì's moods ---------------------------------
+
+const START = { cwd: 'C:/work', surface: 'desktop', isInteractive: true } as const
+
+// A session starting, with what the engine beneath answers its start with.
+function starting(on: On) {
+  on('session.start', () => ({ cwd: 'C:/work' }))
+  on('command.register', () => ({ value: { command: 'lemi' } }))
+}
+
+// The clips Lemì asks to play, as the engine beneath it receives them: the engine's own
+// player, or on Windows the PowerShell that plays them.
+function ears(on: On) {
+  const heard: string[] = []
+  on('audio.play', (_, e) => {
+    if (e.clip.asset) heard.push(e.clip.asset)
+    return { value: undefined }
+  })
+  on('process.run', (_, e) => {
+    const clip = e.argv.join(' ').match(/SoundPlayer '.*[\\/]sounds[\\/](\w+\.wav)'/)
+    if (e.argv[0] === 'powershell.exe' && clip) heard.push('sounds/' + clip[1])
+    return { value: { exitCode: 0, stdout: '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
+  })
+  return heard
+}
+
+test('the ⚙ shows the settings in place of the battery; they switch and are kept', async ($, on) => {
+  // the store beneath, in memory, to see what Lemì keeps
+  const kept = new Map<string, unknown>()
+  on('store.get', (_, e) => ({ value: kept.get(e.key) }))
+  on('store.set', (_, e) => {
+    kept.set(e.key, e.value)
+    return { value: undefined }
+  })
+  const clock = mock.clock(on)
+  const heard = ears(on)
+  on('session.measure', () => ({ changed: ['rateLimits'] }))
+  await $.session.measure(MEASURE([{ kind: 'seven_day', percentUsed: 45 }]))
+
+  let ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  expect((await ui.findAll({ type: 'Text' })).map(t => t.text)).toContain('55%')
+  expect(await ui.find({ key: 'shell' })).toBeUndefined()
+  await ui.press({ key: 'settings' })
+  await ui.unmount()
+
+  ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  expect((await ui.findAll({ type: 'Text' })).map(t => t.text)).not.toContain('55%')
+  expect((await ui.find({ key: 'shell' }))?.props.label).toBe('Shell: Stellar')
+  expect((await ui.find({ key: 'sound' }))?.props.label).toBe('Sound: Off')
+  await ui.press({ key: 'shell' })
+  await ui.press({ key: 'sound' })
+  await clock.settle()
+  await ui.unmount()
+
+  ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  expect((await ui.find({ key: 'shell' }))?.props.label).toBe('Shell: Classic')
+  expect((await ui.find({ key: 'sound' }))?.props.label).toBe('Sound: On')
+  expect((await ui.find({ type: 'Svg' }))?.props.source).toContain('#F6CE53')
+  // turned on, the sound plays once, so the person hears it
+  expect(heard).toEqual(['sounds/ask.wav'])
+  // kept for the next sessions
+  expect(kept.get('shell')).toBe('classic')
+  expect(kept.get('sound')).toBe(true)
+  // the ⚙ again: the battery is back
+  await ui.press({ key: 'settings' })
+  await ui.unmount()
+  ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  expect((await ui.findAll({ type: 'Text' })).map(t => t.text)).toContain('55%')
+  await ui.unmount()
+})
+
+test('a new session takes the settings kept, and says hi', async ($, on) => {
+  mock.store(on, { shell: 'classic', sound: true })
+  const clock = mock.clock(on)
+  starting(on)
+  await $.session.start(START)
+  let ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  const svg = await ui.find({ type: 'Svg' })
+  expect(svg?.props.alt).toBe('Lemì: Hi!')
+  expect(svg?.props.source).toContain('#F6CE53')
+  await ui.unmount()
+  await clock.advance(2600)
+  ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  expect((await ui.find({ type: 'Svg' }))?.props.alt).toBe('Lemì: Ready')
+  await ui.unmount()
+})
+
+test('with nothing happening for ten minutes, Lemì naps, and wakes for the next turn', async ($, on) => {
+  const clock = mock.clock(on)
+  on('turn.start', () => ({ turnId: 't1' }))
+  on('turn.complete', () => ({ text: 'ok' }))
+  const words = async () => {
+    const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+    const text = (await ui.find({ type: 'Text' }))?.text
+    await ui.unmount()
+    return text
+  }
+  await $.turn.start({ text: 'hi', turnId: 't1' })
+  await $.turn.complete({ ...END, reason: 'answer' })
+  await clock.advance(4100)
+  expect(await words()).toBe('Ready')
+  await clock.advance(9 * 60 * 1000)
+  expect(await words()).toBe('Ready')
+  await clock.advance(60 * 1000)
+  expect(await words()).toBe('Ready (napping)')
+  await $.turn.start({ text: 'again', turnId: 't2' })
+  expect(await words()).toBe('Thinking…')
+})
+
+test('a push or passing tests make Lemì happy; a failed one or a mere read does not', async ($, on) => {
+  const clock = mock.clock(on)
+  on('turn.start', () => ({ turnId: 't1' }))
+  on('tool.call', (_, e) =>
+    'command' in e && typeof e.command === 'string' && e.command.includes('fail') ? { result: 'exit 1', isError: true } : { result: 'ok' },
+  )
+  const words = async () => {
+    const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+    const text = (await ui.find({ type: 'Text' }))?.text
+    await ui.unmount()
+    return text
+  }
+  await $.turn.start({ text: 'ship it', turnId: 't1' })
+  await $.tool.call({ tool: 'Bash', command: 'git -C repo push -q origin main' })
+  expect(await words()).toBe('Pushed!')
+  await clock.advance(3600)
+  expect(await words()).toBe('Thinking…')
+  await $.tool.call({ tool: 'PowerShell', command: 'npm test' })
+  expect(await words()).toBe('Tests passed!')
+  await $.tool.call({ tool: 'Bash', command: 'pytest -q && echo fail' })
+  expect(await words()).toBe('Something failed: Bash')
+  await clock.advance(2600)
+  await $.tool.call({ tool: 'Bash', command: 'cat tests/jest.config.js' })
+  expect(await words()).toBe('Thinking…')
+  await $.tool.call({ tool: 'Bash', command: 'git stash push -m wip' })
+  expect(await words()).toBe('Thinking…')
+})
+
+test('Lemì looks worried for a moment when the limit goes under a fifth, once', async ($, on) => {
+  const clock = mock.clock(on)
+  on('session.measure', () => ({ changed: ['rateLimits'] }))
+  const words = async () => {
+    const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+    const text = (await ui.find({ type: 'Text' }))?.text
+    await ui.unmount()
+    return text
+  }
+  await $.session.measure(MEASURE([{ kind: 'seven_day', percentUsed: 78 }]))
+  expect(await words()).toBe('Ready')
+  await $.session.measure(MEASURE([{ kind: 'seven_day', percentUsed: 81 }]))
+  expect(await words()).toBe('Usage running low')
+  await clock.advance(4100)
+  expect(await words()).toBe('Ready')
+  await $.session.measure(MEASURE([{ kind: 'seven_day', percentUsed: 85 }]))
+  expect(await words()).toBe('Ready')
+})
+
+test('with the sound on: a chirp when Claude needs you, a jingle after a long turn only', async ($, on) => {
+  mock.store(on, { sound: true })
+  const clock = mock.clock(on)
+  const heard = ears(on)
+  starting(on)
+  on('turn.start', () => ({ turnId: 't1' }))
+  on('turn.complete', () => ({ text: 'ok' }))
+  on('classic.PermissionRequest', () => ({}))
+  await $.session.start(START)
+  await $.turn.start({ text: 'quick', turnId: 't1' })
+  await $.classic.PermissionRequest({ tool_name: 'Bash', tool_input: { command: 'rm -r out' } })
+  await clock.advance(5000)
+  await $.turn.complete({ ...END, reason: 'answer' })
+  await clock.settle()
+  expect(heard).toEqual(['sounds/ask.wav'])
+  await $.turn.start({ text: 'long', turnId: 't2' })
+  await clock.advance(90 * 1000)
+  await $.turn.complete({ ...END, reason: 'answer', turnId: 't2' })
+  await clock.settle()
+  expect(heard).toEqual(['sounds/ask.wav', 'sounds/done.wav'])
+})
+
+test('with the sound off, as it starts, Lemì plays nothing', async ($, on) => {
+  mock.store(on)
+  const clock = mock.clock(on)
+  const heard = ears(on)
+  on('classic.PermissionRequest', () => ({}))
+  await $.classic.PermissionRequest({ tool_name: 'Bash', tool_input: { command: 'rm -r out' } })
+  await clock.settle()
+  expect(heard).toEqual([])
 })

@@ -1,5 +1,17 @@
-// What Lemì shows: one face per state of the session.
-export type LemiFace = 'idle' | 'thinking' | 'working' | 'asking' | 'done' | 'error' | 'compacting'
+// What Lemì shows: one face per state of the session, and a few of its moods (napping
+// when nothing happens, a hello, joy at a push or passing tests, worry at a low limit).
+export type LemiFace =
+  | 'idle'
+  | 'thinking'
+  | 'working'
+  | 'asking'
+  | 'done'
+  | 'error'
+  | 'compacting'
+  | 'sleeping'
+  | 'hello'
+  | 'party'
+  | 'worried'
 
 export type LemiShell = 'stellar' | 'classic'
 
@@ -16,6 +28,15 @@ export type LemiBattery = { kind: string; left: number; resetsAt?: string }
 
 declare module 'claude-code' {
   interface PluginState {
-    lemi: { mood: Shaped<LemiMood>; shell: LemiShell; steps: Shaped<LemiStep[]>; battery: LemiBattery | null }
+    lemi: {
+      mood: Shaped<LemiMood>
+      // the shell, and whether Lemì plays its sounds: kept across sessions in its store
+      shell: LemiShell
+      sound: boolean
+      // whether the band shows the settings in place of the battery
+      tuning: boolean
+      steps: Shaped<LemiStep[]>
+      battery: LemiBattery | null
+    }
   }
 }

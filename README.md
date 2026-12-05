@@ -17,6 +17,15 @@ when Claude needs you.
 | <img src="assets/faces/error.svg" width="56"> | An "x", for a moment | **Something failed** |
 | <img src="assets/faces/compacting.svg" width="56"> | Eyes half closed, breathing | **Tidying up the context** |
 
+And a few moods, each for a moment, so Lemì feels alive without asking for attention:
+
+| | Face | When |
+| --- | --- | --- |
+| <img src="assets/faces/hello.svg" width="56"> | A wink, the leaf waving | **Hi!**: a session starts |
+| <img src="assets/faces/party.svg" width="56"> | Happy eyes hopping, sparkles | **Pushed!** or **Tests passed!**: a `git push` or a test run went through |
+| <img src="assets/faces/worried.svg" width="56"> | Brows up, eyes glancing about | **Usage running low**: the usage limit just went under 20% |
+| <img src="assets/faces/sleeping.svg" width="56"> | Eyes shut, a "z" or two rising | **Ready (napping)**: nothing has run for ten minutes |
+
 ### The battery
 
 At the right end of Lemì's row, a battery shows **how much of your plan's usage limit
@@ -35,14 +44,33 @@ without hovering.
   first answer, once Claude Code has a reading. It shows only on a Claude subscription,
   which has these limits.
 
+### Settings
+
+The **⚙** at the right end of the row, right above the microphone, shows Lemì's settings
+in place of the battery; press it again to bring the battery back. Your choices are kept
+for every session.
+
+- **Shell**: the starry shell (`Stellar`) or the classic yellow one (`Classic`).
+- **Sound**: off at first. When on, Lemì plays a little 8-bit chirp when Claude needs you
+  (a permission, a question or a plan), and a short jingle when a turn of a minute or
+  more ends. Turning it on plays the chirp once, so you hear it.
+
+The Claude app has notification sounds of its own, which play while it's in the
+background. To hear only Lemì's, set the app's notification sound to None (Settings →
+Notifications) and keep its banners.
+
 ### Commands
 
 - **`/lemi`** opens a panel with a bigger Lemì, how long the current turn has run, and
   the tools Claude ran lately, newest first.
-- **`/lemi shell`** switches between the starry shell and the classic yellow one.
+- **`/lemi settings`** shows the settings in the band, as the ⚙ does.
+- **`/lemi shell`** and **`/lemi sound`** switch them from the prompt.
 
 Lemì only watches: it never changes, slows down or blocks anything Claude does. Its
-animations live inside its drawing, so it's redrawn only when the state changes.
+animations live inside its drawing, so it's redrawn only when the state changes. It
+plays its sounds only once you turn them on. Claude Code plays them itself on macOS; on
+Windows, where it has no player of its own, Lemì asks Windows' own sound player to play
+them, through a hidden PowerShell.
 
 ## Install
 
@@ -67,9 +95,10 @@ plugin**.
 
 ## Where it shows
 
-- **Claude desktop app (Code tab):** Lemì and a few words, in the band above the prompt.
-  The `/lemi` panel docks beside the chat.
-- **Terminal, VS Code:** a short line of words (`Lemì · Thinking…`).
+- **Claude desktop app (Code tab):** Lemì and a few words, in the band above the prompt,
+  with the battery and the ⚙. The `/lemi` panel docks beside the chat.
+- **Terminal, VS Code:** a short line of words (`Lemì · Thinking…`); the settings are
+  the `/lemi` commands there.
 
 ## License
 
