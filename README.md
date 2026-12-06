@@ -39,7 +39,7 @@ without hovering.
 - One column of pixels per tenth left. The color goes step by step from green, through
   Lemì's amber at half, to red.
 - Under 20%, the time it starts over shows beside it, after a little pixel reset mark
-  (↻ Sun 12:00). Nothing blinks.
+  (↻ Sun 12:00). Nothing blinks. The settings can show it always, or never.
 - It updates after each of Claude's answers. On a new session it shows up after the
   first answer, once Claude Code has a reading. It shows only on a Claude subscription,
   which has these limits.
@@ -54,6 +54,8 @@ for every session.
 - **Sound**: off at first. When on, Lemì plays a little 8-bit chirp when Claude needs you
   (a permission, a question or a plan), and a short jingle when a turn of a minute or
   more ends. Turning it on plays the chirp once, so you hear it.
+- **Reset time**: when the time the limit starts over shows beside the battery: under
+  20% left (`Under 20%`, at first), `Always`, or never (`Off`).
 
 The Claude app has notification sounds of its own, which play while it's in the
 background. To hear only Lemì's, set the app's notification sound to None (Settings →
@@ -64,7 +66,7 @@ Notifications) and keep its banners.
 - **`/lemi`** opens a panel with a bigger Lemì, how long the current turn has run, and
   the tools Claude ran lately, newest first.
 - **`/lemi settings`** shows the settings in the band, as the ⚙ does.
-- **`/lemi shell`** and **`/lemi sound`** switch them from the prompt.
+- **`/lemi shell`**, **`/lemi sound`** and **`/lemi reset`** switch them from the prompt.
 
 Lemì only watches: it never changes, slows down or blocks anything Claude does. Its
 animations live inside its drawing, so it's redrawn only when the state changes. It

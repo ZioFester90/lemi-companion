@@ -15,6 +15,9 @@ export type LemiFace =
 
 export type LemiShell = 'stellar' | 'classic'
 
+// When the battery's reset time shows: under 20% left, always, or never.
+export type LemiResetShow = 'low' | 'always' | 'never'
+
 // The face now, a word on why (a tool's name, say), and a count that tells one change
 // from the next, so a timer set for one face doesn't undo a later one.
 export type LemiMood = { face: LemiFace; detail: string; seq: number }
@@ -30,9 +33,11 @@ declare module 'claude-code' {
   interface PluginState {
     lemi: {
       mood: Shaped<LemiMood>
-      // the shell, and whether Lemì plays its sounds: kept across sessions in its store
+      // the shell, whether Lemì plays its sounds, and when the reset time shows: kept
+      // across sessions in its store
       shell: LemiShell
       sound: boolean
+      resetShow: LemiResetShow
       // whether the band shows the settings in place of the battery
       tuning: boolean
       steps: Shaped<LemiStep[]>

@@ -18,13 +18,14 @@
 //
 // The animations live inside the drawing (CSS in the SVG), so it is drawn again only when
 // the state changes. At the row's right end, a pixel battery shows how much of the plan's
-// usage limit is left, and a ⚙ opens Lemì's settings in place of it: its shell, and its
-// sound (a chirp when Claude needs you, a jingle when a long turn ends). The settings are
-// kept across sessions. /lemi opens a panel with a bigger Lemì and Claude's latest actions.
+// usage limit is left, and a ⚙ opens Lemì's settings in place of it: its shell, its sound
+// (a chirp when Claude needs you, a jingle when a long turn ends), and when the battery's
+// reset time shows (under 20% left, always, or never). The settings are kept across
+// sessions. /lemi opens a panel with a bigger Lemì and Claude's latest actions.
 import { atom, read, update } from 'claude-code'
 import type { CoreEngineInterface, Register } from 'claude-code'
 
-import type { LemiBattery, LemiFace, LemiMood, LemiShell, LemiStep } from '../types'
+import type { LemiBattery, LemiFace, LemiMood, LemiResetShow, LemiShell, LemiStep } from '../types'
 
 const PANE = 'lemi'
 const mood = atom({ plugin: 'lemi', key: 'mood' } as const, { face: 'idle', detail: '', seq: 0 } as LemiMood, {
@@ -33,6 +34,8 @@ const mood = atom({ plugin: 'lemi', key: 'mood' } as const, { face: 'idle', deta
 const shell = atom({ plugin: 'lemi', key: 'shell' } as const, 'stellar' as LemiShell)
 // whether Lemì plays its sounds: off until the person turns it on
 const sound = atom({ plugin: 'lemi', key: 'sound' } as const, false)
+// when the battery's reset time shows: under 20% left (`low`), `always`, or `never`
+const resetShow = atom({ plugin: 'lemi', key: 'resetShow' } as const, 'low' as LemiResetShow)
 // whether the settings show in the band, in place of the battery
 const tuning = atom({ plugin: 'lemi', key: 'tuning' } as const, false)
 // the tools Claude ran lately, newest last, for the panel
@@ -136,6 +139,15 @@ async function switchSound($: Kit): Promise<boolean> {
   return now
 }
 
+// The reset time's rule, in turn: under 20% left, always, never.
+const RESET_SHOWS: readonly LemiResetShow[] = ['low', 'always', 'never']
+
+async function switchResetShow($: Kit): Promise<LemiResetShow> {
+  const now = await update($, resetShow, v => RESET_SHOWS[(RESET_SHOWS.indexOf(v) + 1) % RESET_SHOWS.length] ?? 'low')
+  await $.store.set('resetShow', now).catch(() => undefined)
+  return now
+}
+
 async function switchTuning($: Kit) {
   await update($, tuning, v => !v).catch(() => undefined)
 }
@@ -146,6 +158,14 @@ async function recall($: Kit) {
   if (kept === 'stellar' || kept === 'classic') await update($, shell, () => kept).catch(() => undefined)
   const loud = await $.store.get('sound').catch(() => undefined)
   if (typeof loud === 'boolean') await update($, sound, () => loud).catch(() => undefined)
+  const when = await $.store.get('resetShow').catch(() => undefined)
+  const rule = RESET_SHOWS.find(r => r === when)
+  if (rule) await update($, resetShow, () => rule).catch(() => undefined)
+}
+
+// The reset time's rule as the settings' button and /lemi words it.
+function resetShowLabel(rule: LemiResetShow): string {
+  return rule === 'always' ? 'Always' : rule === 'never' ? 'Off' : 'Under 20%'
 }
 
 type Limit = { kind: string; percentUsed: number; resetsAt?: string }
@@ -181,7 +201,7 @@ export const register: Register = on => {
   on('session.start', async ($, e, next) => {
     await $.command.register({
       name: 'lemi',
-      description: "Open Lemì's panel; '/lemi settings' shows its settings, '/lemi shell' and '/lemi sound' switch them",
+      description: "Open Lemì's panel; '/lemi settings' shows its settings, '/lemi shell', '/lemi sound' and '/lemi reset' switch them",
     })
     // Lemì lives in the band now: the panel an earlier version opened by itself goes
     await $.ui.close({ id: PANE }).catch(() => undefined)
@@ -204,6 +224,7 @@ export const register: Register = on => {
     const what = e.args.trim()
     if (what === 'shell') return { text: "Lemì's shell: " + (await switchShell($)) + '.' }
     if (what === 'sound') return { text: "Lemì's sound: " + ((await switchSound($)) ? 'on' : 'off') + '.' }
+    if (what === 'reset') return { text: "The battery's reset time: " + resetShowLabel(await switchResetShow($)).toLowerCase() + '.' }
     if (what === 'settings') {
       await update($, tuning, () => true)
       return { text: "Lemì's settings are in the band, at its right end." }
@@ -300,16 +321,17 @@ export const register: Register = on => {
     const now = await read($, mood)
     const words = say(now)
     const fuel = await read($, battery)
+    const rule = await read($, resetShow)
     if (e.surface === 'terminal') {
       const { Text } = $.ui.resolve(e)
-      const tank = fuel ? ' · ' + Math.round(fuel.left) + '% left (' + batteryNote(fuel) + ')' : ''
+      const tank = fuel ? ' · ' + Math.round(fuel.left) + '% left (' + batteryNote(fuel, rule) + ')' : ''
       return <Text dimColor={now.face !== 'asking'} bold={now.face === 'asking'}>Lemì · {words}{tank}</Text>
     }
     const { Box, Button, Text, Svg } = $.ui.resolve(e)
     const skin = await read($, shell)
     const open = await read($, tuning)
     const loud = await read($, sound)
-    const resets = fuel ? resetTime(fuel) : null
+    const resets = fuel ? resetTime(fuel, rule) : null
     // The ⚙ ends the row right over the prompt's microphone, as Lemì sits over its +: the
     // row runs to the band's edge, where the button's own margin brings the ⚙ in line
     // with the microphone. It keeps the gap the settings' buttons keep between themselves,
@@ -325,6 +347,7 @@ export const register: Register = on => {
             <Box flexDirection="row" alignItems="center" gap={1}>
               <Button key="shell" label={'Shell: ' + (skin === 'stellar' ? 'Stellar' : 'Classic')} onPress={() => switchShell($)} />
               <Button key="sound" label={'Sound: ' + (loud ? 'On' : 'Off')} onPress={() => switchSound($)} />
+              <Button key="reset" label={'Reset time: ' + resetShowLabel(rule)} onPress={() => switchResetShow($)} />
             </Box>
           )}
           {!open && fuel && (
@@ -424,10 +447,11 @@ function windowLabel(kind: string): string {
   return kind === 'seven_day' ? 'Week' : kind === 'five_hour' ? '5h' : 'Limit'
 }
 
-// When the limit starts over ("Sun 12:00"), shown beside the battery once little is
-// left; null while there's plenty, or with no time to show.
-function resetTime(fuel: LemiBattery): string | null {
-  if (fuel.left >= 20 || !fuel.resetsAt) return null
+// When the limit starts over ("Sun 12:00"), shown beside the battery as the person chose:
+// once little is left (under 20%, the default), always, or never; null when it doesn't
+// show, or there's no time to show.
+function resetTime(fuel: LemiBattery, rule: LemiResetShow): string | null {
+  if (rule === 'never' || (rule === 'low' && fuel.left >= 20) || !fuel.resetsAt) return null
   const at = new Date(fuel.resetsAt)
   if (isNaN(at.getTime())) return null
   const day = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][at.getDay()]
@@ -435,8 +459,8 @@ function resetTime(fuel: LemiBattery): string | null {
 }
 
 // The words beside the battery, for the terminal: the window, and when it starts over.
-function batteryNote(fuel: LemiBattery): string {
-  const resets = resetTime(fuel)
+function batteryNote(fuel: LemiBattery, rule: LemiResetShow): string {
+  const resets = resetTime(fuel, rule)
   return windowName(fuel.kind) + (resets ? ', resets ' + resets : '')
 }
 

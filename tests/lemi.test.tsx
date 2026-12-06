@@ -416,3 +416,78 @@ test('a new session at the limit takes the reset time an earlier one kept, while
   expect((await ui.findAll({ type: 'Text' })).map(t => t.text).some(t => /\d\d:\d\d$/.test(t))).toBe(false)
   await ui.unmount()
 })
+
+// ---- 0.5.0: when the reset time shows ---------------------------------------------------
+
+test('the reset time shows under 20% at first; the ⚙ sets it to always or off, and it is kept', async ($, on) => {
+  const kept = new Map<string, unknown>()
+  on('store.get', (_, e) => ({ value: kept.get(e.key) }))
+  on('store.set', (_, e) => {
+    kept.set(e.key, e.value)
+    return { value: undefined }
+  })
+  on('session.measure', () => ({ changed: ['rateLimits'] }))
+  const timeShown = async (surface: 'desktop' | 'terminal' = 'desktop') => {
+    const ui = await $.ui.mount({ ...BAND, surface })
+    const texts = (await ui.findAll({ type: 'Text' })).map(t => t.text)
+    const mark = (await ui.findAll({ type: 'Svg' })).some(s => s.props.alt === 'resets')
+    await ui.unmount()
+    return surface === 'desktop' ? texts.some(t => /^Sun \d\d:\d\d$/.test(t)) && mark : texts.join(' ').includes(', resets Sun ')
+  }
+  const pressReset = async () => {
+    let ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+    await ui.press({ key: 'settings' })
+    await ui.unmount()
+    ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+    await ui.press({ key: 'reset' })
+    await ui.unmount()
+    ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+    const label = (await ui.find({ key: 'reset' }))?.props.label
+    await ui.press({ key: 'settings' })
+    await ui.unmount()
+    return label
+  }
+
+  // 55% left: under 20% only, so no time yet
+  await $.session.measure(MEASURE([{ kind: 'seven_day', percentUsed: 45, resetsAt: '2026-12-06T11:00:00Z' }]))
+  expect(await timeShown()).toBe(false)
+  let ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  await ui.press({ key: 'settings' })
+  await ui.unmount()
+  ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  expect((await ui.find({ key: 'reset' }))?.props.label).toBe('Reset time: Under 20%')
+  await ui.press({ key: 'settings' })
+  await ui.unmount()
+
+  // always: the time shows at 55% too, in the band and on a terminal
+  expect(await pressReset()).toBe('Reset time: Always')
+  expect(kept.get('resetShow')).toBe('always')
+  expect(await timeShown()).toBe(true)
+  expect(await timeShown('terminal')).toBe(true)
+
+  // off: not even at 12%
+  expect(await pressReset()).toBe('Reset time: Off')
+  expect(kept.get('resetShow')).toBe('never')
+  await $.session.measure(MEASURE([{ kind: 'seven_day', percentUsed: 88, resetsAt: '2026-12-06T11:00:00Z' }]))
+  expect(await timeShown()).toBe(false)
+  expect(await timeShown('terminal')).toBe(false)
+
+  // and round again: under 20%, so at 12% it shows
+  expect(await pressReset()).toBe('Reset time: Under 20%')
+  expect(kept.get('resetShow')).toBe('low')
+  expect(await timeShown()).toBe(true)
+})
+
+test('a new session takes the reset time setting kept', async ($, on) => {
+  mock.store(on, { resetShow: 'never' })
+  mock.clock(on)
+  starting(on)
+  on('session.measure', () => ({ changed: ['rateLimits'] }))
+  await $.session.start(START)
+  await $.session.measure(MEASURE([{ kind: 'seven_day', percentUsed: 95, resetsAt: '2026-12-06T11:00:00Z' }]))
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  const texts = (await ui.findAll({ type: 'Text' })).map(t => t.text)
+  expect(texts).toContain('5%')
+  expect(texts.some(t => /\d\d:\d\d$/.test(t))).toBe(false)
+  await ui.unmount()
+})
