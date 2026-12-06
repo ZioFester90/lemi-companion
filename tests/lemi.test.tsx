@@ -383,3 +383,36 @@ test('with the sound off, as it starts, Lemì plays nothing', async ($, on) => {
   await clock.settle()
   expect(heard).toEqual([])
 })
+
+test('at the limit, a reading with no reset time keeps the last one known', async ($, on) => {
+  mock.store(on)
+  mock.clock(on, { now: Date.UTC(2026, 11, 6, 2, 0) })
+  on('session.measure', () => ({ changed: ['rateLimits'] }))
+  await $.session.measure(MEASURE([{ kind: 'seven_day', percentUsed: 90, resetsAt: '2026-12-06T11:00:00Z' }]))
+  await $.session.measure(MEASURE([{ kind: 'seven_day', percentUsed: 100 }]))
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  const texts = (await ui.findAll({ type: 'Text' })).map(t => t.text)
+  expect(texts).toContain('0%')
+  expect(texts.some(t => /^Sun \d\d:\d\d$/.test(t))).toBe(true)
+  // empty: no column lit, the tip red
+  const tank = (await ui.findAll({ type: 'Svg' })).find(s => String(s.props.alt).includes('usage limit'))
+  expect(tank?.props.alt).toBe('0% of the week usage limit left')
+  expect(tank?.props.source).toContain('fill="#D92B2B"')
+  await ui.unmount()
+})
+
+test('a new session at the limit takes the reset time an earlier one kept, while it is ahead', async ($, on) => {
+  mock.store(on, { 'resets.seven_day': '2026-12-06T11:00:00Z' })
+  const clock = mock.clock(on, { now: Date.UTC(2026, 11, 6, 2, 0) })
+  on('session.measure', () => ({ changed: ['rateLimits'] }))
+  await $.session.measure(MEASURE([{ kind: 'seven_day', percentUsed: 100 }]))
+  let ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  expect((await ui.findAll({ type: 'Text' })).map(t => t.text).some(t => /^Sun \d\d:\d\d$/.test(t))).toBe(true)
+  await ui.unmount()
+  // once that time has passed, it is no longer shown
+  await clock.set(Date.UTC(2026, 11, 6, 12, 0))
+  await $.session.measure(MEASURE([{ kind: 'seven_day', percentUsed: 99 }]))
+  ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  expect((await ui.findAll({ type: 'Text' })).map(t => t.text).some(t => /\d\d:\d\d$/.test(t))).toBe(false)
+  await ui.unmount()
+})

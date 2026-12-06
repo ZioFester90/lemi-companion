@@ -157,8 +157,19 @@ async function refuel($: Kit, limits: readonly Limit[]) {
   if (limits.length === 0) return
   const worst = limits.reduce((a, b) => (b.percentUsed > a.percentUsed ? b : a))
   const next: LemiBattery = { kind: worst.kind, left: Math.max(0, Math.min(100, 100 - worst.percentUsed)) }
-  if (worst.resetsAt) next.resetsAt = worst.resetsAt
   const before = await read($, battery).catch(() => null)
+  const kept = 'resets.' + worst.kind
+  if (worst.resetsAt) {
+    next.resetsAt = worst.resetsAt
+    if (before?.resetsAt !== worst.resetsAt) await $.store.set(kept, worst.resetsAt).catch(() => undefined)
+  } else {
+    // A reading can come without its reset time, as at the limit, where it matters most:
+    // the last one known for that window, from this session or an earlier one, while it
+    // is still ahead.
+    const known = before?.kind === worst.kind && before.resetsAt ? before.resetsAt : await $.store.get(kept).catch(() => undefined)
+    const now = await $.clock.now().catch(() => 0)
+    if (typeof known === 'string' && Date.parse(known) > now) next.resetsAt = known
+  }
   await update($, battery, () => next).catch(() => undefined)
   if (before && before.left >= 20 && next.left < 20) {
     const now = await read($, mood).catch(() => null)
